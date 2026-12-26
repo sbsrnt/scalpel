@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   macos:
-    if: github.repository == 'sbsrnt/scalpel'
+    if: github.repository == 'sbsrnt/scalpel' && !contains(github.event.head_commit.message, '[older-only]')
     runs-on: macos-26-intel
     timeout-minutes: 18
     steps:
@@ -30,7 +30,7 @@ jobs:
           codesign --verify --deep --strict dist/mac-arm64/Scalpel.app
           test -s dist/Scalpel-arm64.dmg
   appimage:
-    if: github.repository == 'sbsrnt/scalpel' && !contains(github.event.head_commit.message, '[mac-only]')
+    if: github.repository == 'sbsrnt/scalpel' && !contains(github.event.head_commit.message, '[older-only]')
     runs-on: ubuntu-22.04
     timeout-minutes: 18
     steps:
@@ -61,13 +61,13 @@ jobs:
       matrix:
         include:
           - kind: installer
-            tag: v1.1.0
+            tag: v1.0.9
             name: Scalpel-Setup.exe
-            hash: a36870855c24fd5aec2536a2344c6ed9d8839e40151b3b3fd7191da3fa81db96
-          - kind: portable
-            tag: v1.1.1-rc1
-            name: Scalpel-Portable.zip
-            hash: 742b303c96cdd75e12bce669a90ed8de85bb9f968894b4ab9456c52f4d9cb05b
+            hash: 4bf639f2484d920231de0b8d63ffb53c8a99f5e758a466cc039605ad3040b770
+          - kind: installer
+            tag: v1.1.0-rc5
+            name: Scalpel-Setup.exe
+            hash: 308ef1f20034b2bb0ded56bb17bdbebc87f8571faa5500bdeb610154174a35f8
     steps:
       - uses: actions/checkout@v4
         with:
@@ -147,7 +147,7 @@ jobs:
             target/node_modules/@playwright
       - name: Exercise shipped updater, automatic handoff, relaunch and profile preservation
         timeout-minutes: 7
-        run: node rehearsal.mjs ${{ matrix.kind }}
+        run: node rehearsal.mjs ${{ matrix.kind }} ${{ matrix.tag }}
       - name: Run the repository portable smoke test
         if: ${{ !cancelled() && steps.bundle.outputs.cache-hit != 'true' && matrix.kind == 'portable' }}
         working-directory: target

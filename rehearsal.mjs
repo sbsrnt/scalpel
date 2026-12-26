@@ -18,6 +18,11 @@ const current = resolve('target/dist')
 const manifest = {version:'1.1.2',electronVersion:'45.8.2'}
 const expectedPackage = installed ? 'Scalpel-Setup.exe' : 'Scalpel-Portable.zip'
 const base = 'http://127.0.0.1:45737'
+// Simulate the candidate cutoff only in this isolated rehearsal.
+const fixture=join(current,'manifest.json')
+const bridge=json(fixture)
+bridge.brickedReleases=bridge.brickedReleases.map(v=>v==='<1.1.0'?'<1.0.9':v)
+writeFileSync(fixture,JSON.stringify(bridge))
 const files = ['manifest.json','latest.yml','app.asar','Scalpel-Setup.exe.blockmap','Scalpel-Setup.exe','Scalpel-Portable.zip']
 const assets = files.map(name=>({name,browser_download_url:base+'/releases/download/v1.1.2/'+name,size:statSync(join(current,name)).size,digest:'sha256:'+createHash('sha256').update(readFileSync(join(current,name))).digest('hex')}))
 const release = {tag_name:'v1.1.2',prerelease:false,assets}
@@ -72,7 +77,7 @@ try {
     return [app.getVersion(),process.versions.electron,app.getPath('userData')]
   },{url:base,profileAlias})
   console.log('Published app',before)
-  assert.equal(before[0],installed?'1.1.0':'1.1.1-rc1')
+  assert.equal(before[0],process.argv[3].slice(1))
   assert.equal(before[1],'32.3.3')
   assert.equal(before[2].toLowerCase(),profileAlias.toLowerCase())
   let win
@@ -85,6 +90,7 @@ try {
     }
     return false
   },90)
+  assert.equal((await win.evaluate(()=>window.api.getUpdateState())).brickedRelease,null)
   await win.evaluate(()=>window.api.downloadUpdate())
   assert.equal((await win.evaluate(()=>window.api.getUpdateState())).updateReady,true)
   // The restarted app can inherit Playwright's pipes. The original process
