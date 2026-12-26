@@ -89,7 +89,7 @@ try {
   let tick=0
   await timeout('new app confirmed full package on startup',()=>{
     if (++tick%30===0) {
-      console.log('Waiting for confirmation',tick/2,'s',ps("Get-Process -Name Scalpel,Scalpel-Setup,powershell -ErrorAction SilentlyContinue | Select-Object ProcessName,Id,Path | Out-String"))
+      console.log('Waiting for confirmation',tick/2,'s',ps("Get-Process -Name Scalpel,Scalpel-Setup,powershell -ErrorAction SilentlyContinue | Select-Object ProcessName,Id,Path | Out-String; exit 0"))
       console.log('Current build',existsSync(exe)?ps("[Diagnostics.FileVersionInfo]::GetVersionInfo([IO.Path]::Combine($env:SCALPEL_TEST_DEST,'Scalpel.exe')).FileVersion"):'no exe')
     }
     if(existsSync(join(data,'runtime-update-error.log')))throw Error(readFileSync(join(data,'runtime-update-error.log'),'utf8'))
