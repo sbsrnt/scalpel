@@ -5,6 +5,30 @@ on:
 permissions:
   contents: read
 jobs:
+  macos:
+    if: github.repository == 'sbsrnt/scalpel'
+    runs-on: macos-26
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: upgrade/electron-45
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify the DMG and release banner
+        run: |
+          git config --global url.https://github.com/.insteadOf ssh://git@github.com/
+          npm ci
+          npx vitest run src/main/update src/renderer/src/shared/update-banners.test.tsx
+          npm run build
+          npx electron-builder --mac dmg --arm64 --publish never
+          codesign --verify --deep --strict dist/mac-arm64/Scalpel.app
+          test -s dist/Scalpel-arm64.dmg
   appimage:
     if: github.repository == 'sbsrnt/scalpel'
     runs-on: ubuntu-22.04
