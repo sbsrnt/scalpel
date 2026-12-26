@@ -86,10 +86,12 @@ try {
   },90)
   await win.evaluate(()=>window.api.downloadUpdate())
   assert.equal((await win.evaluate(()=>window.api.getUpdateState())).updateReady,true)
-  const closed=old.waitForEvent('close',{timeout:30000})
+  // The restarted app can inherit Playwright's pipes. The original process
+  // exits before those streams close, so check the process itself.
+  const original=old.process()
   win.evaluate(()=>window.api.installUpdate()).catch(()=>{})
-  await closed
-  console.log('Published client exited, waiting for the automatic handoff')
+  await timeout('published client exited',()=>original.exitCode!==null,30)
+  assert.equal(original.exitCode,0)
   await timeout('bridge fetched '+expectedPackage,()=>requests.some(url=>url.endsWith(expectedPackage)),95)
   let tick=0
   await timeout('new app confirmed full package on startup',()=>{
