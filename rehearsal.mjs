@@ -2,7 +2,7 @@ import { createRequire } from 'node:module'
 import { createServer } from 'node:http'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, existsSync, statSync, readFileSync, writeFileSync, createReadStream, readdirSync } from 'node:fs'
+import { mkdirSync, existsSync, statSync, readFileSync, writeFileSync, createReadStream, readdirSync, symlinkSync } from 'node:fs'
 import { join, resolve, basename } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import assert from 'node:assert/strict'
@@ -58,17 +58,22 @@ try {
   console.log('Original install files',readdirSync(dir))
   assert(existsSync(exe))
   const originalExe = sha(exe)
+  // Give the original updater a Windows profile path with the problem characters.
+  // Restarts without test flags still use the same files via the normal location.
+  const profileAlias=join(process.env.RUNNER_TEMP,"O'Brien [migration]",'profile')
+  symlinkSync(data,profileAlias,'junction')
   const old=await _electron.launch({executablePath:exe,timeout:60000})
   old.on('console',msg=>{if(msg.text().includes('[Updater]')) console.log(msg.text())})
-  const before=await old.evaluate(({app},url)=>{
+  const before=await old.evaluate(({app},{url,profileAlias})=>{
+    app.setPath('userData',profileAlias)
     const original=globalThis.fetch
     globalThis.fetch=(input,...args)=>original(typeof input==='string'?input.replace('https://api.github.com/repos/scalpelpoe/scalpel/releases',url+'/releases'):input,...args)
     return [app.getVersion(),process.versions.electron,app.getPath('userData')]
-  },base)
+  },{url:base,profileAlias})
   console.log('Published app',before)
   assert.equal(before[0],installed?'1.1.0':'1.1.1-rc1')
   assert.equal(before[1],'32.3.3')
-  assert.equal(before[2].toLowerCase(),data.toLowerCase())
+  assert.equal(before[2].toLowerCase(),profileAlias.toLowerCase())
   let win
   await timeout('bridge offered',async()=>{
     for (const page of old.windows()) {
