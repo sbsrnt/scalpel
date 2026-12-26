@@ -26,11 +26,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/checkout@v4
+        id: bridge
         with:
           ref: upgrade/windows-runtime-update
           path: bridge
           persist-credentials: false
       - uses: actions/checkout@v4
+        id: target
         with:
           ref: upgrade/electron-45
           path: target
@@ -41,10 +43,20 @@ jobs:
           if ((Get-FileHash "${{ matrix.name }}").Hash -ne '${{ matrix.hash }}') { throw 'Unexpected release digest' }
           git config --global url.https://github.com/.insteadOf ssh://git@github.com/
           pip install setuptools
+      - uses: actions/cache/restore@v4
+        id: bundle
+        with:
+          key: rehearsal-${{ steps.bridge.outputs.commit }}-${{ steps.target.outputs.commit }}
+          path: |
+            target/dist
+            target/node_modules/@electron/asar
+            target/node_modules/playwright*
+            target/node_modules/@playwright
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Build bridge for the loopback release server
+        if: steps.bundle.outputs.cache-hit != 'true'
         working-directory: bridge
         run: |
           npm ci
@@ -66,6 +78,7 @@ jobs:
         with:
           node-version-file: target/.nvmrc
       - name: Build complete Electron 45 release
+        if: steps.bundle.outputs.cache-hit != 'true'
         working-directory: target
         run: |
           npm ci
@@ -80,5 +93,15 @@ jobs:
           New-Item -ItemType Directory dist/bridge
           Copy-Item ../bridge/dist/v1.1.1/app.asar,../bridge/dist/v1.1.1/manifest.json dist/bridge
           node scripts/prepare-windows-update.mjs
+      - uses: actions/cache/save@v4
+        if: steps.bundle.outputs.cache-hit != 'true' && matrix.kind == 'portable'
+        with:
+          key: rehearsal-${{ steps.bridge.outputs.commit }}-${{ steps.target.outputs.commit }}
+          path: |
+            target/dist
+            target/node_modules/@electron/asar
+            target/node_modules/playwright*
+            target/node_modules/@playwright
       - name: Exercise shipped updater, automatic handoff, relaunch and profile preservation
+        timeout-minutes: 7
         run: node rehearsal.mjs ${{ matrix.kind }}

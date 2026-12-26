@@ -9,10 +9,8 @@ import assert from 'node:assert/strict'
 if (process.env.RUNNER_ENVIRONMENT !== 'github-hosted' || process.platform !== 'win32') throw Error('Disposable GitHub Windows runner only')
 const require = createRequire(resolve('target/package.json'))
 const { _electron } = require('@playwright/test')
-const asar = require('@electron/asar')
 const installed = process.argv[2] === 'installer'
-const dir = join(process.env.RUNNER_TEMP, "O'Brien [migration]", 'Scalpel')
-const exe = join(dir,'Scalpel.exe')
+let dir = join(process.env.RUNNER_TEMP, "O'Brien [migration]", 'Scalpel')
 const data = join(process.env.APPDATA,'scalpel')
 const json = path=>JSON.parse(readFileSync(path,'utf8'))
 const sha = path=>createHash('sha512').update(readFileSync(path)).digest('base64')
@@ -50,11 +48,17 @@ try {
     writeFileSync(join(data,name,'migration-check.txt'),name)
   }
   mkdirSync(dir,{recursive:true})
-  if(installed) execFileSync(resolve(expectedPackage),['/S','/currentuser','/D='+dir],{timeout:100000})
-  else ps("Expand-Archive -LiteralPath 'Scalpel-Portable.zip' -DestinationPath $env:SCALPEL_TEST_DEST")
+  if(installed) {
+    execFileSync(resolve(expectedPackage),['/S','/currentuser','/D='+dir],{timeout:100000})
+    dir=ps("[Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\\Software\\a99093c7-04bb-58f2-a4f0-7b025320002d','InstallLocation','')")
+    assert(dir, 'Setup registered per-user install location')
+  } else ps("Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath 'Scalpel-Portable.zip').Path, $env:SCALPEL_TEST_DEST)")
+  const exe=join(dir,'Scalpel.exe')
+  console.log('Test root:',dir)
   console.log('Original install files',readdirSync(dir))
   assert(existsSync(exe))
   const old=await _electron.launch({executablePath:exe,timeout:60000})
+  old.on('console',msg=>{if(msg.text().includes('[Updater]')) console.log(msg.text())})
   const before=await old.evaluate(({app},url)=>{
     const original=globalThis.fetch
     globalThis.fetch=(input,...args)=>original(typeof input==='string'?input.replace('https://api.github.com/repos/scalpelpoe/scalpel/releases',url+'/releases'):input,...args)
@@ -64,8 +68,16 @@ try {
   assert.equal(before[0],installed?'1.1.0':'1.1.1-rc1')
   assert.equal(before[1],'32.3.3')
   assert.equal(before[2].toLowerCase(),data.toLowerCase())
-  const win=await old.firstWindow()
-  await timeout('bridge offered',()=>win.evaluate(async()=> (await window.api?.getUpdateState())?.updateVersion==='1.1.1').catch(()=>false),90)
+  let win
+  await timeout('bridge offered',async()=>{
+    for (const page of old.windows()) {
+      if(await page.evaluate(async()=> (await window.api?.getUpdateState())?.updateVersion==='1.1.1').catch(()=>false)){
+        win=page
+        return true
+      }
+    }
+    return false
+  },90)
   await win.evaluate(()=>window.api.downloadUpdate())
   assert.equal((await win.evaluate(()=>window.api.getUpdateState())).updateReady,true)
   const closed=old.waitForEvent('close',{timeout:30000})
@@ -73,13 +85,18 @@ try {
   await closed
   console.log('Published client exited, waiting for the automatic handoff')
   await timeout('bridge fetched '+expectedPackage,()=>requests.some(url=>url.endsWith(expectedPackage)),95)
+  let tick=0
   await timeout('new app confirmed full package on startup',()=>{
+    if (++tick%30===0) {
+      console.log('Waiting for confirmation',tick/2,'s',ps("Get-Process -Name Scalpel,Scalpel-Setup,powershell -ErrorAction SilentlyContinue | Select-Object ProcessName,Id,Path | Out-String"))
+      console.log('Current build',existsSync(exe)?ps("[Diagnostics.FileVersionInfo]::GetVersionInfo([IO.Path]::Combine($env:SCALPEL_TEST_DEST,'Scalpel.exe')).FileVersion"):'no exe')
+    }
     if(existsSync(join(data,'runtime-update-error.log')))throw Error(readFileSync(join(data,'runtime-update-error.log'),'utf8'))
     try{return json(join(data,'install-manifest.json')).version===manifest.version}catch{return false}
   },160)
   assert.equal(json(join(data,'install-manifest.json')).electronVersion,manifest.electronVersion)
   assert.equal(sha(exe),sha('target/dist/win-unpacked/Scalpel.exe'))
-  assert.equal(asar.extractFile(join(dir,'resources/app.asar'),'package.json').includes('1.1.2'),true)
+  assert.equal(sha(join(dir,'resources/app.asar')),sha('target/dist/win-unpacked/resources/app.asar'))
   assert.equal(json(join(data,'config.json')).migrationSentinel,config.migrationSentinel)
   for(const name of ['profiles','plugins','filters'])assert.equal(readFileSync(join(data,name,'migration-check.txt'),'utf8'),name)
   assert.equal(requests.filter(url=>url.includes('app-v2.asar')).length,0)
@@ -91,5 +108,14 @@ try {
     if(existsSync(join(data,file)))console.log(file,readFileSync(join(data,file),'utf8').slice(0,600))
   }
   if(existsSync(data))console.log('Profile files',readdirSync(data))
+  const stage=join(data,'update-staging')
+  if(existsSync(stage))console.log('Staged files',readdirSync(stage,{recursive:true}).slice(0,20))
+  const rootExe=join(dir,'Scalpel.exe')
+  for(const file of ['Scalpel.exe','resources/app.asar']) {
+    console.log(file,existsSync(join(dir,file))?sha(join(dir,file))===sha(join('target/dist/win-unpacked',file))?'new':'old':'missing')
+  }
+  if(existsSync(rootExe)) console.log('Sibling directories',readdirSync(resolve(dir,'..')).filter(n=>n.startsWith('Scalpel')))
+  const diag=join(data,'diagnostics')
+  if(existsSync(diag))console.log('Diagnostics files',readdirSync(diag,{recursive:true}).slice(-10))
   process.exit(1)
 }
