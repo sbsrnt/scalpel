@@ -14,20 +14,21 @@ let dir = join(process.env.RUNNER_TEMP, "O'Brien [migration]", 'Scalpel')
 const data = join(process.env.APPDATA,'scalpel')
 const json = path=>JSON.parse(readFileSync(path,'utf8'))
 const sha = path=>createHash('sha512').update(readFileSync(path)).digest('base64')
-const current = resolve('target/dist/v1.1.2')
-const manifest = json(join(current,'manifest-v2.json'))
+const current = resolve('target/dist')
+const manifest = {version:'1.1.2',electronVersion:'45.8.2'}
 const expectedPackage = installed ? 'Scalpel-Setup.exe' : 'Scalpel-Portable.zip'
 const base = 'http://127.0.0.1:45737'
-const files = ['manifest.json','manifest-v2.json','app.asar','app-v2.asar','app-v2.asar.unpacked.zip','Scalpel-Setup.exe','Scalpel-Portable.zip']
-const assets = files.map(name=>({name,browser_download_url:base+'/releases/download/v1.1.2/'+name}))
+const files = ['manifest.json','latest.yml','app.asar','Scalpel-Setup.exe.blockmap','Scalpel-Setup.exe','Scalpel-Portable.zip']
+const assets = files.map(name=>({name,browser_download_url:base+'/releases/download/v1.1.2/'+name,size:statSync(join(current,name)).size,digest:'sha256:'+createHash('sha256').update(readFileSync(join(current,name))).digest('hex')}))
 const release = {tag_name:'v1.1.2',prerelease:false,assets}
 const requests=[]
 const server=createServer((req,res)=>{
+  req.url=req.url.split('?')[0]
   console.log('GET',req.url)
   requests.push(req.url)
   if (req.url==='/releases/latest'||req.url==='/releases') return res.end(JSON.stringify(req.url.endsWith('latest')?release:[release]))
   const file=basename(req.url)
-  if(!files.includes(file)){res.writeHead(404);res.end();return}
+  if(!files.includes(file)||!req.url.startsWith('/releases/download/v1.1.2/')){res.writeHead(404);res.end();return}
   const path=join(file.startsWith('Scalpel-')?'target/dist':current,file)
   res.writeHead(200,{'Content-Length':statSync(path).size})
   createReadStream(path).pipe(res)
@@ -100,15 +101,17 @@ try {
       console.log('Current build',existsSync(exe)?ps("[Diagnostics.FileVersionInfo]::GetVersionInfo([IO.Path]::Combine($env:SCALPEL_TEST_DEST,'Scalpel.exe')).FileVersion"):'no exe')
     }
     if(existsSync(join(data,'runtime-update-error.log')))throw Error(readFileSync(join(data,'runtime-update-error.log'),'utf8'))
-    try{return json(join(data,'install-manifest.json')).version===manifest.version}catch{return false}
+    try{return json(join(data,'started.json')).version===manifest.version}catch{return false}
   },160)
-  assert.equal(json(join(data,'install-manifest.json')).electronVersion,manifest.electronVersion)
+  assert.equal(json(join(data,'started.json')).electronVersion,manifest.electronVersion)
+  assert(!existsSync(join(data,'just-updated.json')))
   assert.equal(sha(exe),sha('target/dist/win-unpacked/Scalpel.exe'))
   assert.equal(sha(join(dir,'resources/app.asar')),sha('target/dist/win-unpacked/resources/app.asar'))
   assert.equal(json(join(data,'config.json')).migrationSentinel,config.migrationSentinel)
   for(const name of ['profiles','plugins','filters'])assert.equal(readFileSync(join(data,name,'migration-check.txt'),'utf8'),name)
   assert.equal(requests.filter(url=>url.includes('app-v2.asar')).length,0)
   if(installed) {
+    assert(requests.includes('/releases/download/v1.1.2/latest.yml'))
     assert(existsSync(join(dir,'Uninstall Scalpel.exe')))
     console.log('PASS Setup preserved the installation directory and uninstaller')
   } else {
@@ -122,6 +125,8 @@ try {
   process.exit(0)
 } catch(e) {
   console.error(e)
+  const bridgeLog=join(process.env.RUNNER_TEMP,'bridge.log')
+  if(existsSync(bridgeLog))console.log('Updater diagnostics',readFileSync(bridgeLog,'utf8').split('\n').filter(l=>/updater|download|portable|app-update|\.yml/i.test(l)).join('\n').slice(-1550))
   for(const file of ['runtime-update-error.log','install-manifest.json','runtime-update.json','just-updated.json']){
     if(existsSync(join(data,file)))console.log(file,readFileSync(join(data,file),'utf8').slice(0,600))
   }

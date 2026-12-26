@@ -5,6 +5,29 @@ on:
 permissions:
   contents: read
 jobs:
+  appimage:
+    if: github.repository == 'sbsrnt/scalpel'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: upgrade/electron-45
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Verify the AppImage feed and update banners
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libxcb1-dev libxtst-dev libx11-dev libxext-dev libxrandr-dev libxfixes-dev libxinerama-dev libxkbcommon-dev libxkbfile-dev libfuse2
+          git config --global url.https://github.com/.insteadOf ssh://git@github.com/
+          npm ci
+          npx vitest run src/main/update src/renderer/src/shared/update-banners.test.tsx
+          npm run build
+          npx electron-builder --linux AppImage --x64 --publish never
+          cat dist/latest-linux.yml
+          grep -q 'url: Scalpel.AppImage' dist/latest-linux.yml
   migrate:
     if: github.repository == 'sbsrnt/scalpel'
     runs-on: windows-2022
@@ -67,12 +90,9 @@ jobs:
           $bundle = Get-Content out/main/index.js -Raw
           $bundle = $bundle.Replace('https://api.github.com/repos/scalpelpoe/scalpel/releases/latest','http://127.0.0.1:45737/releases/latest').Replace('https://github.com/scalpelpoe/scalpel','http://127.0.0.1:45737')
           Set-Content out/main/index.js $bundle -Encoding utf8NoBOM
-          node scripts/pack-asar.js
+          Add-Content out/main/index.js ';for(const method of ["warn","error"]){ const log=console[method];console[method]=(...args)=>{require("node:fs").appendFileSync(require("node:path").join(process.env.RUNNER_TEMP,"bridge.log"),args.join(" ")+"\n");log(...args)}}'
+          npx electron-builder --win --dir --x64 --publish never
           if ($LASTEXITCODE) { exit 1 }
-          # The published bridge manifest contains checksums for its own full downloads.
-          # The rehearsal never serves those downloads, only the Electron 45 package.
-          Set-Content -LiteralPath dist/Scalpel-Portable.zip -Value unused
-          Set-Content -LiteralPath dist/Scalpel-Setup.exe -Value unused
           node --experimental-strip-types scripts/prepare-windows-update.mjs
       - uses: actions/setup-node@v4
         with:
@@ -86,12 +106,11 @@ jobs:
           npm pkg set version=1.1.2
           npm run build
           if ($LASTEXITCODE) { exit 1 }
-          node scripts/pack-asar.js
-          if ($LASTEXITCODE) { exit 1 }
+          Add-Content out/main/index.js ';require("electron").app.whenReady().then(()=>setTimeout(()=>{const app=require("electron").app;require("node:fs").writeFileSync(require("node:path").join(app.getPath("userData"),"started.json"),JSON.stringify({version:app.getVersion(),electronVersion:process.versions.electron}))},2500))'
           npx electron-builder --win --x64 --publish never
           if ($LASTEXITCODE) { exit 1 }
           New-Item -ItemType Directory dist/bridge
-          Copy-Item ../bridge/dist/v1.1.1/app.asar,../bridge/dist/v1.1.1/manifest.json dist/bridge
+          Copy-Item ../bridge/dist/app.asar,../bridge/dist/manifest.json dist/bridge
           node scripts/prepare-windows-update.mjs
       - uses: actions/cache/save@v4
         if: steps.bundle.outputs.cache-hit != 'true' && matrix.kind == 'portable'
@@ -105,3 +124,7 @@ jobs:
       - name: Exercise shipped updater, automatic handoff, relaunch and profile preservation
         timeout-minutes: 7
         run: node rehearsal.mjs ${{ matrix.kind }}
+      - name: Run the repository portable smoke test
+        if: steps.bundle.outputs.cache-hit != 'true' && matrix.kind == 'portable'
+        working-directory: target
+        run: npm run test:update
