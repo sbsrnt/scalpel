@@ -57,6 +57,7 @@ try {
   console.log('Test root:',dir)
   console.log('Original install files',readdirSync(dir))
   assert(existsSync(exe))
+  const originalExe = sha(exe)
   const old=await _electron.launch({executablePath:exe,timeout:60000})
   old.on('console',msg=>{if(msg.text().includes('[Updater]')) console.log(msg.text())})
   const before=await old.evaluate(({app},url)=>{
@@ -100,6 +101,16 @@ try {
   assert.equal(json(join(data,'config.json')).migrationSentinel,config.migrationSentinel)
   for(const name of ['profiles','plugins','filters'])assert.equal(readFileSync(join(data,name,'migration-check.txt'),'utf8'),name)
   assert.equal(requests.filter(url=>url.includes('app-v2.asar')).length,0)
+  if(installed) {
+    assert(existsSync(join(dir,'Uninstall Scalpel.exe')))
+    console.log('PASS Setup preserved the installation directory and uninstaller')
+  } else {
+    const parent=resolve(dir,'..')
+    const backups=readdirSync(parent).filter(n=>n.startsWith('Scalpel.previous-'))
+    assert.equal(backups.length,1)
+    assert.equal(sha(join(parent,backups[0],'Scalpel.exe')),originalExe)
+    console.log('PASS original portable executable retained in sibling backup')
+  }
   console.log('PASS',before[0],'=> 1.1.1 => 1.1.2 Electron',manifest.electronVersion,'profile intact')
   process.exit(0)
 } catch(e) {
