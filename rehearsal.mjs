@@ -96,6 +96,11 @@ try {
   await timeout('bridge fetched '+expectedPackage,()=>requests.some(url=>url.endsWith(expectedPackage)),95)
   let tick=0
   await timeout('new app confirmed full package on startup',()=>{
+    const bridgeLog=join(process.env.RUNNER_TEMP,'bridge.log')
+    if(existsSync(bridgeLog)){
+      const failure=readFileSync(bridgeLog,'utf8').split('\n').find(line=>/\[Updater\] (Installation|Download) failed/.test(line))
+      if(failure) throw Error(failure)
+    }
     if (++tick%30===0) {
       console.log('Waiting for confirmation',tick/2,'s',ps("Get-Process -Name Scalpel,Scalpel-Setup,powershell -ErrorAction SilentlyContinue | Select-Object ProcessName,Id,Path | Out-String; exit 0"))
       console.log('Current build',existsSync(exe)?ps("[Diagnostics.FileVersionInfo]::GetVersionInfo([IO.Path]::Combine($env:SCALPEL_TEST_DEST,'Scalpel.exe')).FileVersion"):'no exe')

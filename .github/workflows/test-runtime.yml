@@ -7,7 +7,7 @@ permissions:
 jobs:
   macos:
     if: github.repository == 'sbsrnt/scalpel'
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
@@ -149,6 +149,6 @@ jobs:
         timeout-minutes: 7
         run: node rehearsal.mjs ${{ matrix.kind }}
       - name: Run the repository portable smoke test
-        if: steps.bundle.outputs.cache-hit != 'true' && matrix.kind == 'portable'
+        if: ${{ !cancelled() && steps.bundle.outputs.cache-hit != 'true' && matrix.kind == 'portable' }}
         working-directory: target
         run: npm run test:update
